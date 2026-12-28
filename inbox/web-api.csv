@@ -1,0 +1,4 @@
+project,ecosystem,package,version
+web-api,PyPI,urllib3,2.0.0
+web-api,PyPI,fastapi,0.115.0
+web-api,PyPI,requests,2.32.0

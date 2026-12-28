@@ -1,0 +1,4 @@
+project,ecosystem,package,version
+batch-jobs,PyPI,pyyaml,5.3
+batch-jobs,PyPI,celery,5.4.0
+batch-jobs,PyPI,numpy,2.1.0

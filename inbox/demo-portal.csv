@@ -1,0 +1,4 @@
+project,ecosystem,package,version
+demo-portal,PyPI,requests,2.19.1
+demo-portal,PyPI,Flask,==0.12.2
+demo-portal,PyPI,Jinja2,2.10
