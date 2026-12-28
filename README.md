@@ -26,6 +26,7 @@ docker compose up --build
 | What | URL |
 |---|---|
 | Live dashboard (installguard-ui) | http://localhost:8080 |
+| Dashboard snapshot (GitHub Pages, saved data, not live) | https://alishafatima16.github.io/InstallGuard/ |
 | API docs (FastAPI) | http://localhost:8000/docs |
 | Grafana (anonymous viewer; admin / admin) | http://localhost:3000 |
 | Prometheus (targets, alerts) | http://localhost:9090 |
