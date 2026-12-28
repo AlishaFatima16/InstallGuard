@@ -1,0 +1,79 @@
+x-app: &app
+  build: .
+  image: installguard-app
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgresql://installguard:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/installguard
+    RABBITMQ_URL: amqp://installguard:${RABBITMQ_PASSWORD:?set it in .env}@rabbitmq:5672/%2F
+    REDIS_URL: redis://redis:6379/0
+    PUSHGATEWAY_URL: http://pushgateway:9091
+    PYPI_URL: ${PYPI_URL:-https://pypi.org}
+    OSV_URL: ${OSV_URL:-https://api.osv.dev}
+    INGEST_CRON: "${INGEST_CRON:-*/5 * * * *}"
+    STAGING_DIR: /staging
+    INBOX_DIR: /inbox
+
+services:
+  ingestor:
+    <<: *app
+    command: ["sh", "/app/cron-entry.sh"]
+    volumes: ["staging:/staging", "./inbox:/inbox:ro"]
+    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+  worker:
+    <<: *app
+    command: ["python", "-m", "installguard.worker"]
+    deploy: { replicas: 4 }
+    volumes: ["staging:/staging:ro"]
+    depends_on: { rabbitmq: { condition: service_healthy }, postgres: { condition: service_healthy } }
+  api:
+    <<: *app
+    command: ["uvicorn", "installguard.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_started } }
+  ui:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:80"]
+    volumes: ["./ui/index.html:/usr/share/nginx/html/index.html:ro", "./ui/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [api]
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: installguard
+      POSTGRES_DB: installguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes: ["pgdata:/var/lib/postgresql/data", "./installguard/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U installguard -d installguard"], interval: 5s, retries: 20 }
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: installguard
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set it in .env}
+    ports: ["127.0.0.1:15672:15672"]
+    volumes: ["rabbitdata:/var/lib/rabbitmq"]
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"], interval: 10s, retries: 30 }
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  pushgateway:
+    image: prom/pushgateway:v1.9.0
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:9090:9090"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro"]
+  grafana:
+    image: grafana/grafana:11.1.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set it in .env}
+    volumes: ["./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro", "./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro"]
+
+volumes:
+  staging:
+  pgdata:
+  rabbitdata:

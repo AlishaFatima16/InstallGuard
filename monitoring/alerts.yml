@@ -1,0 +1,13 @@
+groups:
+  - name: installguard
+    rules:
+      - alert: WorkerDown
+        expr: (count(up{job="worker"} == 1) or vector(0)) < 4
+        for: 30s
+      - alert: QueueBacklog
+        expr: max(rabbitmq_queue_messages{queue="batches.raw"}) > 20
+        for: 15s
+      - alert: DeadLetterGrowing
+        expr: max(rabbitmq_queue_messages{queue="batches.dead"}) > 0
+      - alert: IngestStale
+        expr: time() - max(ingestor_last_run_timestamp_seconds) > 900

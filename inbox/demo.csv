@@ -1,0 +1,9 @@
+project,ecosystem,package,version
+demo-portal,PyPI,requests,2.19.1
+demo-portal,PyPI,flask,0.12.2
+ml-service,PyPI,requests,2.19.1
+ml-service,PyPI,installguard-no-such-package-demo,1.0
+data-cli,PyPI,urllib3,1.24.1
+data-cli,PyPI,numpy,2.1.0
+web-api,PyPI,jinja2,2.10
+web-api,PyPI,django,>=2.0

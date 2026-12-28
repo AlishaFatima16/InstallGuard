@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InstallGuard · Live dependency risk</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.5 "Segoe UI",Inter,system-ui,sans-serif;background:#f7f7f8;color:#18181b}
+header{background:#fff;border-bottom:1px solid #e4e4e7;padding:12px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header b{font-size:16px}header span{color:#71717a}#live{margin-left:auto;font-weight:600}
+main{padding:20px 24px;max-width:1400px;margin:auto}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.box{background:#fff;border:1px solid #e4e4e7;border-radius:10px;min-width:0}
+.tiles .box{padding:14px 18px}.tiles b{display:block;font-size:30px;line-height:1.2}.tiles span{color:#71717a}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.bar{display:flex;gap:8px;padding:12px;border-bottom:1px solid #e4e4e7;flex-wrap:wrap}
+select,button{font:inherit;border:1px solid #d4d4d8;border-radius:7px;background:#fff;padding:5px 10px;cursor:pointer}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;color:#71717a;padding:8px 14px;border-bottom:1px solid #e4e4e7}
+td{padding:9px 14px;border-bottom:1px solid #f0f0f2;vertical-align:top}code{font:13px Consolas,monospace}
+.tag{display:inline-block;border-radius:5px;padding:1px 8px;font-size:12px;font-weight:700}
+.vulnerable{background:#fde2e2;color:#a11}.not_found{background:#efe3fb;color:#6b21a8}.yanked{background:#ffedd5;color:#9a3412}
+.no_advisory{background:#eceff3;color:#475569}.pending,.failed{background:#fef3c7;color:#854d0e}
+.alert{padding:10px 14px;border-bottom:1px solid #f0f0f2;display:flex;gap:10px;justify-content:space-between}
+.alert.new{background:#fff7ed}.alert.done{opacity:.55}h2{font-size:14px;padding:12px 14px;border-bottom:1px solid #e4e4e7}
+small{color:#71717a;display:block}#feed{max-height:65vh;overflow:auto}
+@media(max-width:900px){.tiles{grid-template-columns:1fr 1fr}.work{grid-template-columns:minmax(0,1fr)}main{padding:12px}}
+</style></head><body>
+<header><b>InstallGuard</b><span>Which of your projects use a risky dependency?</span><span id="fresh"></span><span id="live">connecting…</span></header>
+<main>
+  <div class="tiles" id="tiles"></div>
+  <div class="work">
+    <section class="box">
+      <div class="bar"><select id="project" aria-label="Project"></select><select id="package" aria-label="Package"></select><select id="status" aria-label="Status"></select></div>
+      <div class="scroll"><table><thead><tr><th>Project</th><th>Package==version</th><th>Status</th><th>Evidence</th><th>Checked</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <small style="padding:10px 14px">No advisory returned does not mean safe. A missing package is not proof of malware.</small>
+    </section>
+    <aside class="box"><h2>Alerts (each sent once)</h2><div id="feed"></div></aside>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LABEL = {vulnerable:"VULNERABLE",not_found:"NOT FOUND",yanked:"YANKED",no_advisory:"NO ADVISORY",pending:"PENDING",failed:"LOOKUP FAILED"};
+const time = t => t ? new Date(t).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}) : "–";
+let data = {findings:[],alerts:[],advisories:[],sources:{},rejects:[]}, fresh = 0;
+
+function fill(id, all, values){
+  const current = $(id).value;
+  $(id).innerHTML = `<option value="">${all}</option>` + values.map(v => `<option value="${esc(v)}">${esc(LABEL[v] || v)}</option>`).join("");
+  $(id).value = values.includes(current) ? current : "";
+}
+function render(){
+  const f = data.findings, uniq = k => [...new Set(f.map(r => r[k]))].sort();
+  fill("project","All projects",uniq("project")); fill("package","All packages",uniq("package")); fill("status","All statuses",uniq("status"));
+  const vulnerable = f.filter(r => r.status === "vulnerable");
+  $("tiles").innerHTML = [[new Set(f.filter(r => ["vulnerable","yanked","not_found"].includes(r.status)).map(r => r.project)).size, `affected projects of ${uniq("project").length}`],
+    [new Set(vulnerable.flatMap(r => r.groups)).size, "advisory groups (deduplicated)"],
+    [`${f.filter(r => r.status === "not_found").length} / ${f.filter(r => r.status === "yanked").length}`, "not found / yanked"],
+    [f.filter(r => r.status === "pending" || r.status === "failed").length, "waiting for a lookup"]].map(t => `<div class="box"><b>${t[0]}</b><span>${t[1]}</span></div>`).join("");
+  const shown = f.filter(r => ["project","package","status"].every(k => !$(k).value || r[k] === $(k).value));
+  $("rows").innerHTML = shown.map(r => `<tr><td>${esc(r.project)}</td><td><code>${esc(r.package)}==${esc(r.version)}</code></td><td><span class="tag ${r.status}">${LABEL[r.status]}</span></td>
+    <td>${r.status === "vulnerable" ? r.groups.slice(0,3).map(g => `<a href="https://osv.dev/vulnerability/${encodeURIComponent(g)}" target="_blank" rel="noopener">${esc(g)}</a>`).join("<br>") + (r.groups.length > 3 ? `<small>and ${r.groups.length-3} more (${r.groups.length} in total)</small>` : "") : r.status === "not_found" ? "PyPI 404" : r.status === "yanked" ? esc(r.yanked_reason || "yanked on PyPI") : esc(r.last_error || (r.status === "no_advisory" ? "empty OSV answer" : "first check"))}</td>
+    <td><small>PyPI ${time(r.pypi_fetched_at)}</small><small>OSV ${time(r.osv_fetched_at)}</small></td></tr>`).join("") || '<tr><td colspan="5">No inventory yet. Put a CSV file in the inbox folder.</td></tr>';
+  $("feed").innerHTML = data.alerts.map(a => `<div class="alert${a.alert_id > fresh ? " new" : ""}${a.acknowledged_at ? " done" : ""}"><div><b>${a.kind === "vulnerable" ? esc(a.group_key) : a.kind === "not_found" ? "Package not found" : "Release yanked"}</b>
+    <small>${esc(a.project)} · ${esc(a.package)} ${esc(a.version)}</small><small>${time(a.created_at)} · ${esc(a.batch_id)}</small></div>${a.acknowledged_at ? "" : `<button data-ack="${a.alert_id}">Ack</button>`}</div>`).join("") || '<small style="padding:12px">No alerts yet.</small>';
+  $("fresh").textContent = `PyPI ${time(data.sources.pypi)} · OSV ${time(data.sources.osv)}${data.rejects.length ? " · " + data.rejects.length + " rejected rows" : ""}`;
+}
+let loading = false, again = false, first = true;
+async function reload(){
+  if (loading){ again = true; return; }
+  loading = true;
+  try {
+    const response = await fetch("/api/snapshot"); if (!response.ok) throw 0;
+    data = await response.json();
+    if (first){ fresh = data.alerts[0]?.alert_id || 0; first = false; }
+    render();
+  } catch { $("fresh").textContent = "API or database unavailable, showing the last data"; setTimeout(reload, 3000 + Math.random()*2000); }
+  loading = false;
+  if (again){ again = false; reload(); }
+}
+let delay = 1000;
+function connect(){
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { delay = 1000; $("live").textContent = "● live"; $("live").style.color = "#15803d"; reload(); };
+  ws.onmessage = () => reload();
+  ws.onclose = () => { $("live").textContent = "○ reconnecting"; $("live").style.color = "#b45309";
+    setTimeout(connect, delay + Math.random()*1000); delay = Math.min(delay*2, 30000); };
+}
+document.addEventListener("change", render);
+document.addEventListener("click", async e => { const id = e.target.dataset.ack; if (id){ await fetch(`/api/alerts/${id}/ack`, {method:"POST"}); reload(); } });
+setInterval(() => { if (data.findings.some(r => r.status === "pending")) reload(); }, 10000);
+reload(); connect();
+</script></body></html>
