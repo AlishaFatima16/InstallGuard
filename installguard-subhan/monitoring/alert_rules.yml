@@ -1,0 +1,37 @@
+groups:
+  - name: installguard
+    rules:
+      - alert: WorkerDown
+        # A worker target is down, or no worker is being scraped at all.
+        expr: (up{job="worker"} == 0) or on() (absent(up{job="worker"} == 1))
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "A worker is down (or none are running)"
+          description: "Check `docker compose ps worker`. Docker restarts crashed workers (restart: unless-stopped)."
+
+      - alert: QueueBacklog
+        expr: sum(rabbitmq_queue_messages{queue="batches.raw"}) > 20
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "batches.raw backlog above 20 messages"
+          description: "Workers are behind or PostgreSQL is down. Current depth: {{ $value }}."
+
+      - alert: DeadLetterGrowing
+        expr: delta(rabbitmq_queue_messages{queue="batches.dead"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Poison batches are reaching batches.dead"
+          description: "A batch failed 3 deliveries. Its raw file is kept in staging; see the batches table (status = failed)."
+
+      - alert: IngestStale
+        expr: time() - installguard_ingest_last_success_timestamp_seconds > 900
+        labels:
+          severity: warning
+        annotations:
+          summary: "No completed ingestor run for 15 minutes"
+          description: "Three 5-minute runs were missed. Check the ingestor container logs."

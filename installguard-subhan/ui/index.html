@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InstallGuard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">&#x25C6;</span>
+      <h1>InstallGuard <span class="sub">· Live dependency risk</span></h1>
+    </div>
+    <div class="filters" role="group" aria-label="Filters">
+      <label>Project <select id="f-project"><option value="">all</option></select></label>
+      <label>Package <select id="f-package"><option value="">all</option></select></label>
+      <label>Status <select id="f-status"><option value="">all</option></select></label>
+    </div>
+    <div class="status-line">
+      <span id="live" class="live offline" title="WebSocket connection"><span class="dot"></span><span id="live-text">connecting…</span></span>
+      <span id="freshness" class="muted"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="cards" aria-label="Summary">
+      <article class="card">
+        <h2>Affected projects</h2>
+        <p class="big red" id="c-affected">–</p>
+        <p class="muted" id="c-affected-of">of –</p>
+      </article>
+      <article class="card">
+        <h2>Advisory groups</h2>
+        <p class="big orange" id="c-groups">–</p>
+        <p class="muted">deduplicated</p>
+      </article>
+      <article class="card">
+        <h2>Not found / yanked</h2>
+        <p class="big purple" id="c-nf">– / –</p>
+        <p class="muted">PyPI</p>
+      </article>
+      <article class="card">
+        <h2>Lookups deferred</h2>
+        <p class="big green" id="c-deferred">–</p>
+        <p class="muted" id="c-breaker">breaker –</p>
+      </article>
+    </section>
+
+    <section class="panel findings" aria-label="Findings">
+      <div class="panel-head">
+        <h2>Project → package → status → evidence</h2>
+        <span class="muted" id="count-findings"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Project</th><th>Package==version</th><th>Status</th><th>Evidence</th><th>Checked</th></tr>
+          </thead>
+          <tbody id="findings-body">
+            <tr><td colspan="5" class="muted">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="footnote">*No advisory returned ≠ safe. A missing package is not proof of malware. InstallGuard maps published advisories to projects; it does not find new vulnerabilities.</p>
+    </section>
+
+    <aside class="panel alerts" aria-label="Alerts">
+      <div class="panel-head">
+        <h2 id="alerts-title">New alerts <span class="muted">(each sent once)</span></h2>
+        <label class="toggle"><input type="checkbox" id="f-history"> history</label>
+      </div>
+      <ul id="alerts-list" class="alert-list"><li class="muted">No alerts yet.</li></ul>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+# InstallGuard: everything starts with `docker compose up --build`.
+# One network, named volumes for staging, rabbitmq and postgres.
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-installguard}:${POSTGRES_PASSWORD:-installguard}@postgres:5432/${POSTGRES_DB:-installguard}
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-installguard}:${RABBITMQ_PASSWORD:-installguard}@rabbitmq:5672/%2F
+  REDIS_URL: redis://redis:6379/0
+  PUSHGATEWAY_URL: pushgateway:9091
+  STAGING_DIR: /data/staging
+  INBOX_DIR: /data/inbox
+  OSV_URL: ${OSV_URL:-https://api.osv.dev/v1/query}
+  PYPI_URL: ${PYPI_URL:-https://pypi.org/pypi}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-installguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-installguard}
+      POSTGRES_DB: ${POSTGRES_DB:-installguard}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-installguard} -d ${POSTGRES_DB:-installguard}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-installguard}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-installguard}
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/90-installguard.conf:ro
+    ports:
+      - "15672:15672"   # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  ingestor:
+    build: .
+    command: ["python", "-m", "installguard.ingestor.scheduler"]
+    environment:
+      <<: *app-env
+      INGEST_INTERVAL_SECONDS: ${INGEST_INTERVAL_SECONDS:-300}
+    volumes:
+      - staging:/data/staging
+      - ./inbox:/data/inbox:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "installguard.worker"]
+    # A tiny init process runs as PID 1, so the worker process can crash (or be
+    # killed from inside the container) and Docker's restart policy applies.
+    # `docker kill` counts as a manual stop and is NOT restarted by Docker.
+    init: true
+    environment:
+      <<: *app-env
+      WORKER_DEMO_DELAY: ${WORKER_DEMO_DELAY:-0}
+    volumes:
+      - staging:/data/staging:ro
+    deploy:
+      replicas: ${WORKER_REPLICAS:-4}
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  api:
+    build: .
+    command: ["uvicorn", "installguard.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *app-env
+    volumes:
+      - staging:/data/staging:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  installguard-ui:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./ui:/usr/share/nginx/html:ro
+      - ./ui/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.0
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/installguard.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  staging:
+  rabbitmq:
+  postgres:

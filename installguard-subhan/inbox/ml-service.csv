@@ -1,0 +1,5 @@
+project,ecosystem,package,version
+ml-service,PyPI,requests,2.19.1
+ml-service,PyPI,flask-securex,1.0
+ml-service,PyPI,numpy,2.1.0
+ml-service,PyPI,scikit_learn,1.5.0
